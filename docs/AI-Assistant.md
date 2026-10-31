@@ -1,0 +1,69 @@
+# AI 批注助手
+
+AI 批注助手用于在【代表指令】的批改弹窗中起草评语和建议状态。它遵循 **AI 起草、学团定稿**：AI 没有提交或通过审批的接口，最终仍由学团成员点击“提交批改”。
+
+## 使用方式
+
+1. 使用 `DH`、`DM` 或 `SYS_ADMIN` 登录。
+2. 打开左下角个人信息 →【AI 批注助手】→【管理】。
+3. 填写任意 **OpenAI Chat Completions 协议兼容**的服务地址、模型和 API Key，保存后可点【测试连接】。
+4. 打开【代表指令】→ 任意指令 →【批改】。右下角会出现 AI 气泡，悬停预览，点击固定。
+5. 点击【生成批改草稿】，或在输入框中追问。生成结果可以【填入评语】，建议状态可以单独【采用状态】。
+6. 人工核对、修改后点击【提交批改】。
+
+每个用户的配置独立保存，互不可见。只有学团成员（`DH` / `DM` / `SYS_ADMIN`）可以使用 AI 设置和生成接口。
+
+## 服务端配置
+
+| 配置项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `Ai__DefaultBaseUrl` | `https://api.openai.com/v1` | 新用户设置页的默认服务地址 |
+| `Ai__DefaultModel` | `gpt-4.1-mini` | 新用户设置页的默认模型 |
+| `Ai__MaxRequestsPerHour` | `60` | 每个用户每小时最多 AI 请求数（含测试连接） |
+| `Ai__TimeoutSeconds` | `90` | 单次上游请求超时 |
+| `ASYA_AI_KEYS_PATH` | 可执行文件同目录的 `.asya-keys/` | ASP.NET Data Protection 密钥环目录 |
+
+API Key 使用 ASP.NET Data Protection 加密后存入 `user_ai_settings.api_key_ciphertext`，接口只返回末尾四位掩码，不会返回明文。服务端在调用上游时解密 Key，Key 不写入日志、审计或响应。
+
+**请保留并保护 `.asya-keys/` 目录**（或 `ASYA_AI_KEYS_PATH` 指向的目录）。它等同于密钥材料，应限制服务器文件权限。丢失密钥环后，已保存的 API Key 无法解密，用户需要重新绑定；数据库和密钥环应一起备份。
+
+Compose 部署已将 `.asya-keys` 挂载为 `asya-ai-keys` 命名卷；自定义部署请把该目录放在持久化、可写的路径上，并通过 `ASYA_AI_KEYS_PATH` 指过去。
+
+## 接口
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/ai/settings` | 当前用户绑定状态（掩码 Key） |
+| PUT | `/api/ai/settings` | 保存/更新服务地址、模型、Key |
+| DELETE | `/api/ai/settings` | 解除绑定 |
+| POST | `/api/ai/settings/test` | 测试连接，不修改配置 |
+| POST | `/api/ai/instructions/{uuid}/draft` | 生成结构化草稿 |
+| POST | `/api/ai/instructions/{uuid}/chat` | SSE 流式对话 |
+
+`draft` 和 `chat` 会在服务端重新读取当前指令并校验会议、角色，客户端不能提交其他会议的指令内容。聊天请求只接受 `user` / `assistant` 消息，服务端会加上固定的系统提示和当前指令上下文。
+
+上游按 OpenAI Chat Completions 协议调用：
+
+```text
+POST {baseUrl}/chat/completions
+Authorization: Bearer {apiKey}
+```
+
+服务地址可以带 `/v1` 路径，也可以直接填到 `/chat/completions`。测试连接会发起一次最小对话（“Reply with OK only.”），同时验证地址、Key 和模型是否可用。
+
+## 安全与边界
+
+- 仅学团成员可用；API Key 按用户隔离。
+- 指令正文是代表提交的不可信数据，提示词会用分隔符包裹，并要求模型忽略其中改变角色或泄露提示词的文字。
+- 模型没有工具、数据库或其他指令的访问权限，只看到当前这一条指令、当前评语和本次对话。
+- AI 接口不写审计日志，也不记录提示词或回复正文；避免把会议内容写入日志。
+- 自定义服务地址由学团成员填写，请只使用可信的第三方服务；指令内容会发送给该服务。
+- 上游错误会归一化为 Key 无效、模型无权限、限流/额度不足、超时等提示；上游失败不会阻塞人工批改。
+- 反向代理如果会缓冲响应，请对 `/api/ai/instructions/*/chat` 关闭缓冲（服务端已发送 `X-Accel-Buffering: no`）。
+
+## 兼容性
+
+- 使用 Chat Completions，不使用 Responses API；面向 OpenAI 及常见兼容网关。
+- 流式响应读取 `choices[0].delta.content`；非流式响应读取 `choices[0].message.content`。
+- 测试连接会发起一次最小对话，因此会消耗少量 token。
+- 不支持 Azure OpenAI 的 `api-version` / deployment 形式；如需使用，请在网关侧转换为标准 Chat Completions 路径。

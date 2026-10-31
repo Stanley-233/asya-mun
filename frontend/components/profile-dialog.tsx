@@ -14,6 +14,7 @@ import { Label } from '@/components/ui/label'
 import { useAuth } from '@/lib/contexts/auth-context'
 import { useUpdateUser } from '@/lib/api/hooks/user'
 import { useGetMine } from '@/lib/api/hooks/conference'
+import { AiSettingsForm } from '@/components/ai/ai-settings-form'
 import { useMemo } from 'react'
 
 const roleLabels: Record<string, string> = {
@@ -36,13 +37,14 @@ export function ProfileDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
-  const { user } = useAuth()
+  const { user, canManageConference } = useAuth()
   const { mutate: updateUser, isPending: isUpdating } = useUpdateUser()
   const { data: conferenceData, isLoading: conferenceLoading } = useGetMine()
   const conference = useMemo(() => conferenceData ?? null, [conferenceData])
 
   const [formData, setFormData] = useState({ password: '' })
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+  const [aiSettingsOpen, setAiSettingsOpen] = useState(false)
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target
@@ -145,6 +147,32 @@ export function ProfileDialog({
               </div>
             )}
           </div>
+
+          {canManageConference && (
+            <div>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h4 className="text-sm font-semibold">AI 批注助手</h4>
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                    绑定 OpenAI 协议兼容服务，在批改指令时起草评语。
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setAiSettingsOpen(value => !value)}
+                >
+                  {aiSettingsOpen ? '收起' : '管理'}
+                </Button>
+              </div>
+              {aiSettingsOpen && (
+                <div className="mt-3 rounded-lg border bg-muted/20 p-3 sm:p-4">
+                  <AiSettingsForm />
+                </div>
+              )}
+            </div>
+          )}
 
           <form onSubmit={handleSubmit} className="rounded-lg border bg-muted/20 p-4">
             <h4 className="text-sm font-semibold">修改密码</h4>

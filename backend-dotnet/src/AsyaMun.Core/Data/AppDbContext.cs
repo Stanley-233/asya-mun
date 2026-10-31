@@ -38,6 +38,8 @@ public partial class AppDbContext : DbContext
 
     public virtual DbSet<User> Users { get; set; }
 
+    public virtual DbSet<UserAiSetting> UserAiSettings { get; set; }
+
     public virtual DbSet<UserGroup> UserGroups { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -550,6 +552,46 @@ modelBuilder.Entity<Instruction>(entity =>
             entity.HasOne(d => d.Conference).WithMany(p => p.Users)
                 .HasForeignKey(d => d.ConferenceId)
                 .HasConstraintName("fk_users_conference");
+        });
+
+        modelBuilder.Entity<UserAiSetting>(entity =>
+        {
+            entity.HasKey(e => e.UserId).HasName("user_ai_settings_pkey");
+
+            entity.ToTable("user_ai_settings");
+
+            entity.Property(e => e.UserId)
+                .ValueGeneratedNever()
+                .HasColumnName("user_id");
+            entity.Property(e => e.ApiKeyCiphertext)
+                .HasColumnName("api_key_ciphertext");
+            entity.Property(e => e.ApiKeyLast4)
+                .HasMaxLength(8)
+                .HasColumnName("api_key_last4");
+            entity.Property(e => e.BaseUrl)
+                .HasMaxLength(500)
+                .HasColumnName("base_url");
+            entity.Property(e => e.CreatedAt)
+                .HasColumnType("timestamp(6) without time zone")
+                .HasColumnName("created_at");
+            entity.Property(e => e.Enabled)
+                .HasDefaultValue(true)
+                .HasColumnName("enabled");
+            entity.Property(e => e.Model)
+                .HasMaxLength(200)
+                .HasColumnName("model");
+            entity.Property(e => e.UpdatedAt)
+                .HasColumnType("timestamp(6) without time zone")
+                .HasColumnName("updated_at");
+
+            entity.HasCheckConstraint("chk_user_ai_settings_base_url_not_blank", "btrim(base_url) <> ''");
+            entity.HasCheckConstraint("chk_user_ai_settings_model_not_blank", "btrim(model) <> ''");
+            entity.HasCheckConstraint("chk_user_ai_settings_key_not_blank", "btrim(api_key_ciphertext) <> ''");
+
+            entity.HasOne(d => d.User).WithOne(p => p.AiSetting)
+                .HasForeignKey<UserAiSetting>(d => d.UserId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("fk_user_ai_settings_user");
         });
 
         modelBuilder.Entity<UserGroup>(entity =>

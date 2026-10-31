@@ -1,5 +1,6 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { extractChangelog, formatChangelogEntry } from "./lib/changelog.mjs";
 
 const args = process.argv.slice(2);
 
@@ -24,67 +25,16 @@ if (!version) {
 
 const normalizedVersion = version.replace(/^v/, "");
 const content = readFileSync(changelogPath, "utf8");
-const lines = content.split("\n");
+const entry = extractChangelog(content, normalizedVersion);
 
-const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const versionPattern = new RegExp(
-  `^(#{1,6})\\s+v${escapeRegExp(normalizedVersion)}\\b`
-);
-
-let capturing = false;
-let result = [];
-let parentHeading = null;
-let versionHeadingLevel = null;
-let versionHeadingLine = null;
-let currentParent = null;
-
-for (const line of lines) {
-  const headingMatch = line.match(/^(#{1,6})\s+(.*)$/);
-  if (!headingMatch) {
-    if (capturing) {
-      result.push(line);
-    }
-    continue;
-  }
-
-  const [, hashes] = headingMatch;
-  const level = hashes.length;
-
-  if (level === 1) {
-    currentParent = line;
-  }
-
-  const versionMatch = line.match(versionPattern);
-  if (versionMatch) {
-    parentHeading = currentParent;
-    versionHeadingLevel = versionMatch[1].length;
-    versionHeadingLine = line;
-    capturing = true;
-    continue;
-  }
-
-  if (capturing && versionHeadingLevel !== null && level <= versionHeadingLevel) {
-    break;
-  }
-
-  if (capturing) {
-    result.push(line);
-  }
-}
-
-const trimmed = result.join("\n").trim();
-
-if (!trimmed || !versionHeadingLine) {
+if (!entry) {
   console.warn(`No changelog entry found for v${normalizedVersion}`);
   process.exit(0);
 }
 
-const output = parentHeading && parentHeading !== versionHeadingLine
-  ? `${parentHeading}\n\n${versionHeadingLine}\n${trimmed}`
-  : `${versionHeadingLine}\n${trimmed}`;
+const output = formatChangelogEntry(entry);
 
 if (outputFile) {
-  const { writeFileSync } = await import("node:fs");
   writeFileSync(resolve(outputFile), output + "\n", "utf8");
   console.log(`Extracted changelog for v${normalizedVersion} to ${outputFile}`);
 } else {

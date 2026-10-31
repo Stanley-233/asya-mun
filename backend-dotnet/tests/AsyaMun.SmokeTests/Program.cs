@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Text;
+using System.Runtime.CompilerServices;
 using System.Net;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
@@ -45,7 +47,10 @@ var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql("Host=localh
 }).Options;
 using (var db = new AppDbContext(options))
 {
-    Check(db.Database.GetMigrations().SequenceEqual(["20260822154119_InitialCreate"]), "migration identity preserved in Core");
+    Check(db.Database.GetMigrations().SequenceEqual([
+        "20260822154119_InitialCreate",
+        "20261031094327_AddUserAiSettings"
+    ]), "migration identity preserved in Core");
     Check(!db.Database.HasPendingModelChanges(), "moved model matches existing migration snapshot");
 }
 Check(!typeof(AppDbContext).Assembly.GetReferencedAssemblies().Any(a => a.Name!.StartsWith("Microsoft.AspNetCore") || a.Name.StartsWith("AsyaMun.Application") || a.Name.StartsWith("AsyaMun.Api")), "Core has no ASP.NET or upper-layer dependencies");
@@ -53,11 +58,32 @@ Check(!typeof(UserService).Assembly.GetReferencedAssemblies().Any(a => a.Name!.S
 var services = new ServiceCollection().AddLogging().AddAsyaApplication();
 services.AddScoped(_ => new AppDbContext(options));
 services.AddScoped<INotificationSender, TestNotificationSender>();
+services.AddSingleton<IApiKeyProtector, TestApiKeyProtector>();
+services.AddSingleton<IAiChatClient, TestAiChatClient>();
 using (var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true }))
 using (var scope = provider.CreateScope())
 {
     Check(scope.ServiceProvider.GetRequiredService<InstructionService>() is not null, "application services resolve with a transport adapter");
+    Check(scope.ServiceProvider.GetRequiredService<AiAssistantService>() is not null, "AI assistant resolves with a transport adapter");
 }
+
+var aiPrompt = AiPromptBuilder.BuildDraftMessages(
+    new AiInstructionContext(
+        "测试会议",
+        "2026-10-31T10:00:00",
+        "护航指令",
+        InstructionType.MILITARY,
+        InstructionStatus.SUBMITTED,
+        "请第三舰队护航。",
+        "代表A",
+        ["安全理事会"]),
+    "当前评语",
+    "更严格");
+Check(aiPrompt.Count == 2
+      && aiPrompt[0].Content.Contains("不可信数据", StringComparison.Ordinal)
+      && aiPrompt[1].Content.Contains("<instruction>", StringComparison.Ordinal)
+      && aiPrompt[1].Content.Contains("<current_review_comment>", StringComparison.Ordinal),
+    "AI prompt wraps untrusted instruction and current review context");
 
 var http = new DefaultHttpContext();
 http.Request.QueryString = new QueryString("?page=2&pageSize=7&current=4&sort=name,desc&sort=uuid,asc");
@@ -111,6 +137,50 @@ finally { Directory.Delete(temporary, true); }
 sealed class TestNotificationSender : INotificationSender
 {
     public Task SendAsync(IReadOnlyList<string> userIds, NotificationEventResponse notification, CancellationToken cancellationToken = default) => Task.CompletedTask;
+}
+
+sealed class TestApiKeyProtector : IApiKeyProtector
+{
+    public string Protect(string plaintext) => Convert.ToBase64String(Encoding.UTF8.GetBytes(plaintext));
+
+    public string? Unprotect(string ciphertext)
+    {
+        try
+        {
+            return Encoding.UTF8.GetString(Convert.FromBase64String(ciphertext));
+        }
+        catch
+        {
+            return null;
+        }
+    }
+}
+
+sealed class TestAiChatClient : IAiChatClient
+{
+    public async IAsyncEnumerable<string> StreamChatAsync(
+        AiEndpoint endpoint,
+        IReadOnlyList<AiChatTurn> messages,
+        [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        await Task.Yield();
+        yield return "ok";
+    }
+
+    public Task<string> CompleteAsync(
+        AiEndpoint endpoint,
+        IReadOnlyList<AiChatTurn> messages,
+        CancellationToken ct = default)
+    {
+        return Task.FromResult("""
+            {"comment":"测试评语","suggestedStatus":"FEEDBACKED","rationale":"测试"}
+            """);
+    }
+
+    public Task<AiConnectionTestResult> TestAsync(AiEndpoint endpoint, CancellationToken ct = default)
+    {
+        return Task.FromResult(new AiConnectionTestResult(true, "ok", 1));
+    }
 }
 
 sealed class TestEnvironment : IWebHostEnvironment

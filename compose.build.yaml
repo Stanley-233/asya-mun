@@ -1,0 +1,10 @@
+# Build a local image instead of pulling the published one.
+# Usage:
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+
+services:
+  asya:
+    image: asya-mun:local
+    build:
+      context: .
+      dockerfile: Dockerfile

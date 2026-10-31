@@ -24,7 +24,7 @@ public static class PageInputParser
             size = Math.Max(1, s);
         }
 
-        // Kotlin 兼容：current / pageNum 为 1-based，覆盖 page
+        // 旧版参数兼容：current / pageNum 为 1-based，覆盖 page
         if (int.TryParse(request.Query["current"], out var current))
         {
             page = Math.Max(0, current - 1);

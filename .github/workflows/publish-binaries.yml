@@ -1,4 +1,5 @@
-name: Publish Server Binaries
+name: Publish Release
+run-name: Release ${{ github.ref_name }}
 
 on:
   push:
@@ -53,6 +54,10 @@ jobs:
       - name: Install dependencies
         working-directory: frontend
         run: pnpm install --frozen-lockfile
+
+      - name: Test release tooling
+        working-directory: frontend
+        run: pnpm test:release
 
       - name: Build frontend
         working-directory: frontend
@@ -210,11 +215,97 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  docker:
+    needs: [prepare, verify-backend]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      attestations: write
+      id-token: write
+    outputs:
+      image: ${{ steps.image.outputs.name }}
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Compute image name
+        id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/asya-mun" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.image.outputs.name }}
+          tags: |
+            type=semver,pattern={{version}},value=v${{ needs.prepare.outputs.version }}
+            type=semver,pattern={{major}}.{{minor}},value=v${{ needs.prepare.outputs.version }}
+            type=raw,value=latest
+            type=sha,prefix=sha-
+          labels: |
+            org.opencontainers.image.title=ASYA
+            org.opencontainers.image.description=Asymmetric SYnergy Automation System
+            org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.licenses=PolyForm-Shield-1.0.0
+
+      - name: Build date
+        id: builddate
+        run: echo "value=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push multi-arch image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            ASYA_VERSION=${{ needs.prepare.outputs.version }}
+            VCS_REF=${{ github.sha }}
+            BUILD_DATE=${{ steps.builddate.outputs.value }}
+          provenance: true
+          sbom: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Make GHCR package public (best effort)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          if [ "$owner" = "${GITHUB_ACTOR,,}" ]; then
+            endpoint="/user/packages/container/asya-mun"
+          else
+            endpoint="/orgs/${owner}/packages/container/asya-mun"
+          fi
+          gh api --method PATCH "$endpoint" -f visibility=public
+
   attach:
     needs:
       - prepare
       - build
       - build-fd
+      - docker
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -233,53 +324,65 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - name: Create Docker deployment bundle
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/docker-pack/deploy
+          cp compose.yaml compose.https.yaml /tmp/docker-pack/
+          cp deploy/Caddyfile /tmp/docker-pack/deploy/
+          cp scripts/docker-up.sh scripts/docker-up.ps1 /tmp/docker-pack/
+          cp docs/Docker.md /tmp/docker-pack/README.md
+          sed "s/^ASYA_VERSION=.*/ASYA_VERSION=${VERSION}/" .env.example > /tmp/docker-pack/.env.example
+          chmod +x /tmp/docker-pack/docker-up.sh
+          (cd /tmp/docker-pack && zip -q -r "/tmp/asya-mun-docker-${VERSION}.zip" .)
+          mv "/tmp/asya-mun-docker-${VERSION}.zip" dist/
+
       - name: Generate checksums
         working-directory: dist
         run: sha256sum *.zip > SHA256SUMS.txt
         shell: bash
 
-      - name: Prepare release notes
+      - name: Render release notes
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          IMAGE: ${{ needs.docker.outputs.image }}
+          DIGEST: ${{ needs.docker.outputs.digest }}
         run: |
           set -euo pipefail
-          node "$GITHUB_WORKSPACE/scripts/extract-changelog.mjs" \
-            --changelog "$GITHUB_WORKSPACE/VERSION_CHANGELOG.md" \
-            --version "${{ needs.prepare.outputs.version }}" \
-            --output /tmp/changelog-body.md || true
+          IMAGE="${IMAGE:-ghcr.io/anomalyco/asya-mun}"
+          node scripts/render-release-notes.mjs \
+            --version "${VERSION}" \
+            --tag "${{ needs.prepare.outputs.release_tag }}" \
+            --commit "${{ github.sha }}" \
+            --date "$(date -u +%Y-%m-%d)" \
+            --image "${IMAGE}:${VERSION}" \
+            --digest "${DIGEST}" \
+            --dist dist \
+            --changelog VERSION_CHANGELOG.md \
+            --output /tmp/release-body.md
 
-          cat > /tmp/release-static.md <<'EOF'
-          ## 服务器二进制
-
-          每个平台提供两种版本：
-
-          - **自包含版**（`asya-mun-server-<rid>.zip`）：无需安装 .NET，解压即用，体积较大。
-          - **轻量版**（`asya-mun-server-<rid>-fd.zip`）：framework-dependent，仅需更新应用本身，体积很小；要求目标机器已安装 .NET（ASP.NET Core 运行时 10.x）。
-
-          平台与文件名：
-          - `linux-x64` / `linux-arm64` — Linux
-          - `win-x64` — Windows
-          - `osx-x64` / `osx-arm64` — macOS（x64 / Apple Silicon）
-
-          ## 部署说明
-
-          下载对应平台的 zip，解压后直接运行「自包含版」（Windows：`AsyaMun.Api.exe`；Linux / macOS：`./AsyaMun.Api`）。
-          
-          「轻量版」运行方式相同，但服务器需先安装 [ASP.NET Core 运行时 10.x](https://dotnet.microsoft.com/download/dotnet/10.0)。服务器装过一次运行时后，后续升级只需下载几十 MB 的 `-fd` 版本。
-
-          - `ConnectionStrings__DefaultConnection`：Postgres 连接串，例如 `Host=localhost;Port=5432;Database=asya;Username=asya;Password=<pwd>`
-          - `JWT_SECRET`：JWT 签名密钥（至少 32 字符）
-          - `ASPNETCORE_URLS`（可选）：监听地址，例如 `http://+:8080`（默认 `http://localhost:5000`）
-          EOF
-
-          if [ -s /tmp/changelog-body.md ]; then
-            {
-              printf '## 版本变更\n\n'
-              cat /tmp/changelog-body.md
-              printf '\n\n'
-              cat /tmp/release-static.md
-            } > /tmp/release-body.md
-          else
-            cp /tmp/release-static.md /tmp/release-body.md
-          fi
+      - name: Publish workflow summary
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          IMAGE: ${{ needs.docker.outputs.image }}
+          DIGEST: ${{ needs.docker.outputs.digest }}
+        run: |
+          set -euo pipefail
+          IMAGE="${IMAGE:-ghcr.io/anomalyco/asya-mun}"
+          {
+            echo "## ASYA v${VERSION}"
+            echo
+            echo "- 镜像：\`${IMAGE}:${VERSION}\`"
+            echo "- Digest：\`${DIGEST:-n/a}\`"
+            echo "- 发布说明：\`/tmp/release-body.md\`"
+            echo
+            echo "### 产物"
+            echo '```'
+            ls -lh dist
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload to GitHub Release
         uses: softprops/action-gh-release@v2
@@ -287,6 +390,7 @@ jobs:
           tag_name: ${{ needs.prepare.outputs.release_tag }}
           name: ${{ needs.prepare.outputs.release_tag }}
           body_path: /tmp/release-body.md
+          fail_on_unmatched_files: true
           files: |
             dist/*.zip
             dist/SHA256SUMS.txt

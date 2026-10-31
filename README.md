@@ -14,7 +14,33 @@
 
 ## 部署指南
 
-ASYA 以**自包含单文件可执行程序**发布（无需安装 .NET 运行时，也无需 Docker）。从 [GitHub Releases](https://github.com/anomalyco/asya-mun/releases) 下载对应平台的 `asya-mun-server-*.zip`：
+### Docker 一键部署（推荐）
+
+只需要 Docker 与 Docker Compose。从 [GitHub Releases](https://github.com/anomalyco/asya-mun/releases) 下载 `asya-mun-docker-<version>.zip`，解压后运行：
+
+```bash
+# Linux / macOS
+./docker-up.sh
+```
+
+```powershell
+# Windows PowerShell
+.\docker-up.ps1
+```
+
+打开 <http://localhost:8080>，首次访问请立即注册 `SYS_ADMIN` 账号。首次运行时脚本会自动生成 `.env` 和随机密钥，并启动应用与 PostgreSQL。
+
+公网 HTTPS：
+
+```bash
+./docker-up.sh --https --domain mun.example.com
+```
+
+镜像为 `ghcr.io/anomalyco/asya-mun`，支持 `linux/amd64` 与 `linux/arm64`。如果 GHCR 包仍是 private，需要先 `docker login ghcr.io`，或在 GitHub 包设置中将其改为 public。完整配置、备份、升级和故障排查见 [Docker 部署文档](./docs/Docker.md)。
+
+### 服务器二进制
+
+ASYA 同时提供**自包含单文件可执行程序**（无需安装 .NET 运行时，也无需 Docker）。从 [GitHub Releases](https://github.com/anomalyco/asya-mun/releases) 下载对应平台的 `asya-mun-server-*.zip`：
 
 - `asya-mun-server-linux-x64.zip` / `asya-mun-server-linux-arm64.zip` — Linux
 - `asya-mun-server-win-x64.zip` — Windows
@@ -29,6 +55,8 @@ ASYA 以**自包含单文件可执行程序**发布（无需安装 .NET 运行�
 - `ConnectionStrings__DefaultConnection`：Postgres 连接串，例如 `Host=localhost;Port=5432;Database=asya;Username=asya;Password=<pwd>`；
 - `JWT_SECRET`：JWT 签名密钥（至少 32 字符）；
 - `ASPNETCORE_URLS`（可选）：监听地址，例如 `http://+:8080`（默认 `http://localhost:5000`）；
+- `ASYA_AI_KEYS_PATH`（可选）：AI API Key 加密密钥目录，默认取可执行文件同目录的 `.asya-keys`，请持久化并纳入备份；
+- `ASYA_TRUST_FORWARDED_HEADERS`（可选）：设为 `true` 时信任反向代理的 `X-Forwarded-*`；仅在应用端口不直接暴露时开启；
 - `ASYA_WEBROOT`（可选）：前端静态目录覆盖，默认取可执行文件同目录的 `wwwroot`。
 
 ## 扩展与开发

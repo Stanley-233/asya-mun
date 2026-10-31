@@ -1,5 +1,14 @@
 .vscode/
 .idea/
 .opencode/
+.asya-keys/
 dist/
 out/
+
+# Local Docker / deployment secrets
+.env
+.env.*
+!.env.example
+compose.override.yaml
+*.dump
+.asya-keys/

@@ -9,8 +9,10 @@ using AsyaMun.Api.Background;
 using AsyaMun.Core.Data;
 using AsyaMun.Api.Hubs;
 using AsyaMun.Api.Middleware;
+using AsyaMun.Api.Services;
 using AsyaMun.Core.Models;
 using AsyaMun.Application.Services;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
@@ -97,6 +99,35 @@ builder.Services.AddSignalR(options =>
         options.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter());
     });
 
+var aiDefaults = new AiDefaults(
+    builder.Configuration["Ai:DefaultBaseUrl"] ?? "https://api.openai.com/v1",
+    builder.Configuration["Ai:DefaultModel"] ?? "gpt-4.1-mini",
+    int.TryParse(builder.Configuration["Ai:MaxRequestsPerHour"], out var aiMaxRequests) ? aiMaxRequests : 60,
+    int.TryParse(builder.Configuration["Ai:TimeoutSeconds"], out var aiTimeoutSeconds) ? aiTimeoutSeconds : 90);
+builder.Services.AddSingleton(aiDefaults);
+
+var dataProtectionKeysPath = Environment.GetEnvironmentVariable("ASYA_AI_KEYS_PATH");
+if (string.IsNullOrWhiteSpace(dataProtectionKeysPath))
+{
+    dataProtectionKeysPath = Path.Combine(AppContext.BaseDirectory, ".asya-keys");
+}
+
+Directory.CreateDirectory(dataProtectionKeysPath);
+builder.Services.AddDataProtection()
+    .SetApplicationName("AsyaMun")
+    .PersistKeysToFileSystem(new DirectoryInfo(Path.GetFullPath(dataProtectionKeysPath)));
+builder.Services.AddSingleton<IApiKeyProtector, DataProtectionApiKeyProtector>();
+builder.Services.AddHttpClient<IAiChatClient, OpenAiChatClient>(client =>
+    {
+        client.Timeout = Timeout.InfiniteTimeSpan;
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("AsyaMun/1.0");
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+    {
+        AllowAutoRedirect = false,
+        ConnectTimeout = TimeSpan.FromSeconds(10)
+    });
+
 builder.Services.AddAsyaApplication();
 builder.Services.AddScoped<INotificationSender, SignalRNotificationSender>();
 builder.Services.AddSingleton<ExtensionCatalog>();
@@ -106,10 +137,18 @@ builder.Services.AddHostedService<SecretMessageNotificationHostedService>();
 
 var app = builder.Build();
 
-app.UseForwardedHeaders(new ForwardedHeadersOptions
+var forwardedHeaders = new ForwardedHeadersOptions
 {
     ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
-});
+};
+if (string.Equals(Environment.GetEnvironmentVariable("ASYA_TRUST_FORWARDED_HEADERS"), "true", StringComparison.OrdinalIgnoreCase))
+{
+    // In Docker / reverse-proxy deployments the immediate peer is the proxy,
+    // not loopback. Keep the application port on a private interface.
+    forwardedHeaders.KnownIPNetworks.Clear();
+    forwardedHeaders.KnownProxies.Clear();
+}
+app.UseForwardedHeaders(forwardedHeaders);
 
 using (var scope = app.Services.CreateScope())
 {
@@ -161,6 +200,8 @@ app.Use(async (context, next) =>
     // API / WebSocket / Scalar / OpenAPI 等请求不发 || 非 GET：交给后续
     if (!HttpMethods.IsGet(context.Request.Method)
         || path.StartsWith("/api", StringComparison.Ordinal)
+        || path.Equals("/healthz", StringComparison.OrdinalIgnoreCase)
+        || path.StartsWith("/healthz/", StringComparison.OrdinalIgnoreCase)
         || path.StartsWith("/ws", StringComparison.Ordinal)
         || path.StartsWith("/scalar", StringComparison.Ordinal)
         || path.StartsWith("/openapi", StringComparison.Ordinal)

@@ -1,0 +1,53 @@
+name: asya
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: asya
+      POSTGRES_USER: asya
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required; run scripts/docker-up.sh or scripts/docker-up.ps1}
+    volumes:
+      - asya-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U asya -d asya"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    # Deliberately no host port: only the app container needs the database.
+
+  asya:
+    image: ${ASYA_IMAGE:-ghcr.io/anomalyco/asya-mun}:${ASYA_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__DefaultConnection: Host=db;Port=5432;Database=asya;Username=asya;Password=${POSTGRES_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required; run scripts/docker-up.sh or scripts/docker-up.ps1}
+      ASYA_AI_KEYS_PATH: /app/.asya-keys
+      ASYA_TRUST_FORWARDED_HEADERS: ${ASYA_TRUST_FORWARDED_HEADERS:-false}
+      TZ: ${TZ:-Asia/Shanghai}
+    ports:
+      - "${ASYA_BIND:-0.0.0.0}:${ASYA_PORT:-8080}:8080"
+    volumes:
+      # Built-in plugins are refreshed from the image on every start; external
+      # plugins and .settings.json survive image upgrades.
+      - asya-extensions:/app/wwwroot/extension
+      # Data Protection keys for per-user AI credentials. Losing this volume
+      # means saved API keys cannot be decrypted and must be re-entered.
+      - asya-ai-keys:/app/.asya-keys
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      start_period: 45s
+      retries: 3
+    stop_grace_period: 30s
+
+volumes:
+  asya-db:
+  asya-extensions:
+  asya-ai-keys:

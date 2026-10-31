@@ -344,6 +344,8 @@ public partial class AuditActionFilter : IAsyncActionFilter
         return new HashSet<string>(StringComparer.Ordinal)
         {
             "Password",
+            "ApiKey",
+            "ApiKeyCiphertext",
             "FileBlob",
             "Bytes",
             "Headers",

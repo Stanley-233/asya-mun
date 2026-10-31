@@ -1,0 +1,34 @@
+# Optional HTTPS layer. Usage:
+#   ASYA_BIND=127.0.0.1 ASYA_DOMAIN=mun.example.com \
+#     docker compose -f compose.yaml -f compose.https.yaml up -d
+#
+# Caddy obtains and renews the certificate automatically. Ports 80 and 443
+# must be reachable from the internet; the app itself is only bound to
+# 127.0.0.1 when ASYA_BIND is set accordingly.
+
+services:
+  asya:
+    environment:
+      ASYA_TRUST_FORWARDED_HEADERS: "true"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      asya:
+        condition: service_healthy
+    environment:
+      ASYA_DOMAIN: ${ASYA_DOMAIN:?ASYA_DOMAIN is required for the HTTPS profile}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - asya-caddy-data:/data
+      - asya-caddy-config:/config
+    stop_grace_period: 10s
+
+volumes:
+  asya-caddy-data:
+  asya-caddy-config:

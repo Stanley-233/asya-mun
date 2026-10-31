@@ -57,7 +57,24 @@ dotnet run --project backend-dotnet/src/AsyaMun.Api
 # http://localhost:5151 直接提供整站（前端页面 + API + WebSocket 同源）
 ```
 
-## 发布单文件（zip）
+## Docker
+
+仓库根目录提供 `Dockerfile`、`compose.yaml` 和启动脚本，适合自托管和 SaaS 单实例部署：
+
+```bash
+# 本地构建 + 启动（应用 + PostgreSQL）
+cp .env.example .env    # 修改 JWT_SECRET / POSTGRES_PASSWORD
+docker compose -f compose.yaml -f compose.build.yaml up -d --build
+
+# 使用 Release 镜像
+docker compose up -d
+```
+
+`.env.example` 列出了全部配置；`scripts/docker-up.sh` / `scripts/docker-up.ps1` 会生成随机密钥并启动服务。前端在镜像构建阶段完成静态导出，运行时只依赖 PostgreSQL。健康检查端点为 `/healthz`。
+
+详细说明见 [Docker 部署](./Docker.md)。
+
+## 发布二进制（zip）
 
 ```powershell
 .\scripts\publish-server.ps1          # 默认当前平台 RID
@@ -68,8 +85,12 @@ dotnet run --project backend-dotnet/src/AsyaMun.Api
 
 ## Release 发布
 
-打 `vX.Y.Z` 标签（与 `VERSION` 文件一致）触发 `.github/workflows/publish-binaries.yml`，
-自动交叉编译 `linux-x64 / linux-arm64 / win-x64 / osx-x64 / osx-arm64` 五个平台的服务端二进制，
-每个平台同时产出**自包含版**与 **`-fd` 轻量版**（framework-dependent），连同 `SHA256SUMS.txt` 一起挂到 GitHub Release。
+打 `vX.Y.Z` 标签（与 `VERSION` 文件一致）触发 `.github/workflows/publish-binaries.yml`，自动：
 
-服务器装过一次 .NET 运行时后，后续只需更新 `-fd` 小包，无需重复下载运行时。
+- 交叉编译 `linux-x64 / linux-arm64 / win-x64 / osx-x64 / osx-arm64` 五个平台的服务端二进制；
+- 每个平台同时产出**自包含版**与 **`-fd` 轻量版**（framework-dependent）；
+- 构建并推送 `linux/amd64` / `linux/arm64` 多架构镜像到 GHCR；
+- 生成 `asya-mun-docker-<version>.zip` 懒人包（Compose、Caddy、启动脚本、环境变量模板）；
+- 生成带变更记录、文件大小、镜像信息和校验命令的 Release 说明，连同 `SHA256SUMS.txt` 一起挂到 GitHub Release。
+
+发布说明由 `scripts/render-release-notes.mjs` 生成；对应的单元测试可用 `pnpm test:release` 运行。服务器装过一次 .NET 运行时后，后续只需更新 `-fd` 小包，无需重复下载运行时。

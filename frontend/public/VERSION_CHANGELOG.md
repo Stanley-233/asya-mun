@@ -1,3 +1,23 @@
+# v1.0.0
+## 新增
+- 新增 AI 批注助手：学团成员可为代表指令生成批改草稿、建议状态并进行多轮追问；每个用户独立配置 OpenAI Chat Completions 兼容服务，API Key 加密存储，AI 只起草、不自动提交。
+- 新增 Docker 一键部署：应用与 PostgreSQL 使用 Compose 编排，提供 `docker-up` 启动脚本、可选 Caddy HTTPS、`/healthz` 健康检查和持久化卷。
+- 新增 `asya-ai-keys` 卷保存 Data Protection 密钥；`asya-extensions` 卷在升级时保留外部插件与启停状态。
+
+## 部署与发布
+- 重新提供 Docker 发布链路：GitHub Release 增加 `asya-mun-docker-<version>.zip` 懒人包，GitHub Actions 构建并推送 `linux/amd64` / `linux/arm64` 多架构镜像到 GHCR。
+- Release 说明改为自动生成，包含版本变更、Docker 部署步骤、各平台产物与大小、镜像 digest、SHA256 校验和升级/备份说明。
+- 保留 Windows / Linux / macOS 自包含单文件与 `-fd` 轻量版发布。
+
+## 重构
+- 后端架构性重构，拆分 `Api`、`Application`、`Core` 程序集。
+- 移除旧 Spring Boot / Kotlin 后端，仓库仅保留 ASP.NET Core 实现。
+- 线段 DLC 重构为插件模式（见插件模块说明）。
+
+## 修复
+- 修复 Windows CRLF 下版本变更日志提取失败的问题。
+- 修正反向代理场景下 `X-Forwarded-*` 的信任配置，HTTPS 部署可正确设置 Secure Cookie。
+
 # v0.15.1
 ## 修复
 - 修复单进程模式下【登录成功 → 跳回首页 → 再跳】死循环：Next 静态导出按路由生成独立 `.html` 文件，服务端现会将无后缀路由精确映射到对应页面（如 `/progress` → `progress.html`），而非将所有非文件路径一律回退到登录页 `index.html`，同时保留 SPA 404 回退行为

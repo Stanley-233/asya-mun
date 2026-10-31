@@ -1,6 +1,6 @@
 {
   "name": "asya-frontend",
-  "version": "0.15.1",
+  "version": "1.0.0",
   "private": true,
   "scripts": {
     "predev": "node ../scripts/sync-version.mjs --package ./package.json --version-file ../VERSION --public-changelog ./public/VERSION_CHANGELOG.md && node ../scripts/build-extensions.mjs",
@@ -13,7 +13,8 @@
     "generate:api": "node ./scripts/generate-api.mjs",
     "version:sync": "node ../scripts/sync-version.mjs --package ./package.json --version-file ../VERSION",
     "build:extensions": "node ../scripts/build-extensions.mjs",
-    "test:extensions": "node --test ../scripts/tests/extensions.test.mjs"
+    "test:extensions": "node --test ../scripts/tests/extensions.test.mjs",
+    "test:release": "node --test ../scripts/tests/release-notes.test.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.1.0",

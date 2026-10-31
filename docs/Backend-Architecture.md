@@ -14,6 +14,10 @@ Application 和 Core 不引用 Api 或 ASP.NET Core。分页查询参数由 Api 
 
 `Application/Features/` 按业务组织服务与请求、响应数据类型。Core 保留单个 `AppDbContext`；此次迁移不调整表结构或拆分数据库事务，也不引入通用仓储层。未来插件对外契约集中于 `Core/Extensions`，后端插件的装载与独立数据管理尚未实现。
 
+## 运行与健康检查
+
+服务端在 `Api` 中同时托管前端静态文件、REST API 和 SignalR。匿名健康检查端点为 `GET /healthz`：数据库可连接时返回 `200 {"status":"ok"}`，否则返回 `503`，供 Docker / 反向代理探针使用。容器化部署见 [Docker 部署](./Docker.md)。
+
 ## 数据库迁移
 
 DbContext 和迁移已迁到 Core，迁移 ID `20260822154119_InitialCreate` 保持不变。Api 启动仍执行原有的数据库初始化与 Flyway 兼容逻辑。

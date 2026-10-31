@@ -54,6 +54,10 @@ export function clearClientAuth({ redirect = true }: { redirect?: boolean } = {}
   }
 }
 
+export async function refreshAccessTokenForFetch() {
+  return refreshAccessToken()
+}
+
 async function refreshAccessToken() {
   if (!refreshPromise) {
     refreshPromise = AXIOS_INSTANCE.request({

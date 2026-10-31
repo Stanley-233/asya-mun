@@ -1,0 +1,4 @@
+{$ASYA_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy asya:8080
+}

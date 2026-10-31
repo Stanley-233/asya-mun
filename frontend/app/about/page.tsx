@@ -117,7 +117,7 @@ export default function AboutPage() {
               </div>
               <div className="rounded-lg bg-muted/50 p-4">
                 <p className="mb-1 text-xs text-muted-foreground">技术栈</p>
-                <p className="text-sm font-medium">Next.js + Spring Boot</p>
+                <p className="text-sm font-medium">Next.js + ASP.NET Core</p>
               </div>
               <div className="rounded-lg bg-muted/50 p-4">
                 <p className="mb-1 text-xs text-muted-foreground">开源仓库</p>

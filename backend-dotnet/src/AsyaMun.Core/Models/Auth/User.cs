@@ -18,6 +18,8 @@ public class User
 
     public virtual Conference? Conference { get; set; }
 
+    public virtual UserAiSetting? AiSetting { get; set; }
+
     public virtual ICollection<DelegateAttrRecord> DelegateAttrRecords { get; set; } = new List<DelegateAttrRecord>();
 
     public virtual ICollection<Instruction> InstructionReviewedByNavigations { get; set; } = new List<Instruction>();
