@@ -18,25 +18,11 @@ import {
   X,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { useAuth } from '@/lib/contexts/auth-context'
 import { aiKeys, useGetAiSettings } from '@/lib/api/hooks/ai'
 import type { AiInstructionStatus } from '@/lib/api/ai/types'
-import {
-  AgentChatEntry,
-  AgentReviewFormState,
-  AgentReviewStatus,
-  useAgent,
-  useAgentModalHost,
-} from './agent-context'
+import { AgentChatEntry, useAgent, useAgentModalHost } from './agent-context'
 import { AiSettingsForm } from './ai-settings-form'
 
 const TYPE_LABELS: Record<string, string> = {
@@ -53,8 +39,6 @@ const STATUS_LABELS: Record<AiInstructionStatus, string> = {
   REJECTED: '已驳回',
   FEEDBACKED: '已反馈',
 }
-
-const REVIEW_STATUS_OPTIONS: AgentReviewStatus[] = ['IN_PROGRESS', 'REJECTED', 'FEEDBACKED']
 
 interface AgentDockProps {
   variant: 'global' | 'modal'
@@ -243,11 +227,11 @@ function AgentDockSurface({ variant }: AgentDockProps) {
     : null
 
   return (
-    <div className={variant === 'modal' ? 'pointer-events-none absolute inset-0 z-30' : 'pointer-events-none fixed inset-0 z-40'}>
+    <div className={variant === 'modal' ? 'pointer-events-none fixed inset-0 z-30' : 'pointer-events-none fixed inset-0 z-40'}>
       <div className="pointer-events-none absolute inset-x-3 bottom-3 top-3 flex flex-col items-end justify-end sm:inset-x-4 sm:bottom-4 sm:top-4">
         {open ? (
           <div
-            className="pointer-events-auto flex max-h-full w-full flex-col overflow-hidden rounded-2xl border border-border/80 bg-popover text-popover-foreground shadow-2xl sm:w-[380px]"
+            className="pointer-events-auto flex h-[min(680px,calc(100dvh-2rem))] max-h-full w-full flex-col overflow-hidden rounded-2xl border border-border/80 bg-popover text-popover-foreground shadow-2xl sm:w-[380px]"
             onMouseEnter={clearHoverTimer}
             onMouseLeave={handlePointerLeave}
             onPointerDown={event => {
@@ -366,13 +350,6 @@ function AgentDockSurface({ variant }: AgentDockProps) {
                 </div>
 
                 <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-3 py-3">
-                  {activeContext?.review && (
-                    <>
-                      <AgentReviewForm review={activeContext.review} />
-                      <div className="border-t border-border/60" />
-                    </>
-                  )}
-
                   {!configured && !settingsLoading ? (
                     <div className="rounded-xl border border-dashed border-border bg-muted/20 p-3">
                       <div className="flex items-center gap-2 text-sm font-medium">
@@ -585,90 +562,6 @@ function AgentDockSurface({ variant }: AgentDockProps) {
         )}
       </div>
     </div>
-  )
-}
-
-function AgentReviewForm({ review }: { review: AgentReviewFormState }) {
-  return (
-    <form
-      onSubmit={event => {
-        event.preventDefault()
-        review.onSubmit()
-      }}
-      className="space-y-3 rounded-xl border border-border/80 bg-muted/20 p-3"
-    >
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-sm font-semibold">批改</p>
-        <span className="text-[0.62rem] text-muted-foreground">人工确认后提交</span>
-      </div>
-
-      <div className="space-y-1.5">
-        <Label htmlFor="agent-review-status" className="flex items-center gap-2 text-xs">
-          状态
-          {review.aiStatusApplied && (
-            <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[0.6rem] font-medium text-primary">
-              AI 建议
-            </span>
-          )}
-        </Label>
-        <Select
-          value={review.status}
-          onValueChange={value => review.onStatusChange(value as AgentReviewStatus)}
-          disabled={review.isSubmitting}
-        >
-          <SelectTrigger id="agent-review-status" className="h-8 w-full text-xs">
-            <SelectValue placeholder="选择状态" />
-          </SelectTrigger>
-          <SelectContent align="start">
-            {REVIEW_STATUS_OPTIONS.map(option => (
-              <SelectItem key={option} value={option}>
-                {STATUS_LABELS[option]}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-
-      <div className="space-y-1.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Label htmlFor="agent-review-comment" className="flex items-center gap-2 text-xs">
-            评语
-            {review.aiDraftApplied && (
-              <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[0.6rem] font-medium text-primary">
-                AI 草稿{review.aiDraftEdited ? ' · 已修改' : ''}
-              </span>
-            )}
-          </Label>
-          {review.hasSnapshot && (
-            <button
-              type="button"
-              onClick={review.onUndoAi}
-              className="text-[0.65rem] text-muted-foreground transition-colors hover:text-foreground"
-            >
-              撤销 AI 建议
-            </button>
-          )}
-        </div>
-        <Textarea
-          id="agent-review-comment"
-          value={review.comment}
-          onChange={event => review.onCommentChange(event.target.value)}
-          placeholder="请输入评语，或让下方 Agent 起草"
-          rows={5}
-          disabled={review.isSubmitting}
-          className="max-h-[220px] min-h-[110px] resize-none text-sm [field-sizing:fixed]"
-        />
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[0.62rem] leading-4 text-muted-foreground">
-          AI 只生成草稿，提交前请核对
-        </p>
-        <Button type="submit" size="sm" disabled={review.isSubmitting || !review.canSubmit}>
-          {review.isSubmitting ? '提交中...' : '提交批改'}
-        </Button>
-      </div>
-    </form>
   )
 }
 
