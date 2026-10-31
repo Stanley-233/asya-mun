@@ -17,6 +17,23 @@ import type {
   AiInstructionSummary,
 } from '@/lib/api/ai/types'
 
+export type AgentReviewStatus = 'IN_PROGRESS' | 'REJECTED' | 'FEEDBACKED'
+
+export interface AgentReviewFormState {
+  status: AgentReviewStatus
+  comment: string
+  isSubmitting: boolean
+  canSubmit: boolean
+  aiDraftApplied: boolean
+  aiDraftEdited: boolean
+  aiStatusApplied: boolean
+  hasSnapshot: boolean
+  onStatusChange: (status: AgentReviewStatus) => void
+  onCommentChange: (comment: string) => void
+  onSubmit: () => void
+  onUndoAi: () => void
+}
+
 export interface AgentReviewRegistrationInput {
   key: string
   instruction: AiInstructionSummary
@@ -24,6 +41,7 @@ export interface AgentReviewRegistrationInput {
   canApply: boolean
   applyComment?: (comment: string) => void
   applyStatus?: (status: AiInstructionStatus) => void
+  review?: AgentReviewFormState
   priority?: number
 }
 
@@ -39,6 +57,7 @@ export interface AgentActiveContext {
   canApply: boolean
   applyComment?: (comment: string) => void
   applyStatus?: (status: AiInstructionStatus) => void
+  review?: AgentReviewFormState
 }
 
 export interface AgentChatEntry {
@@ -123,6 +142,7 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
       canApply: activeRegistration.canApply,
       applyComment: activeRegistration.applyComment,
       applyStatus: activeRegistration.applyStatus,
+      review: activeRegistration.review,
     }
   }, [activeRegistration])
 
@@ -449,52 +469,15 @@ export function useAgent() {
 export function useAgentReviewContext(input: AgentReviewRegistrationInput | null) {
   const { upsertReviewContext, removeReviewContext } = useAgent()
   const [id] = useState(() => nextId())
-  const key = input?.key
-  const uuid = input?.instruction.uuid
-  const title = input?.instruction.title
-  const instructionType = input?.instruction.instructionType
-  const status = input?.instruction.status
-  const reviewComment = input?.reviewComment
-  const canApply = input?.canApply
-  const applyComment = input?.applyComment
-  const applyStatus = input?.applyStatus
-  const priority = input?.priority
 
   useEffect(() => {
-    if (!key || !uuid) {
+    if (!input) {
       removeReviewContext(id)
       return
     }
 
-    upsertReviewContext(id, {
-      key,
-      instruction: {
-        uuid,
-        title: title ?? '',
-        instructionType: instructionType ?? '',
-        status: status ?? 'SUBMITTED',
-      },
-      reviewComment: reviewComment ?? '',
-      canApply: canApply ?? false,
-      applyComment,
-      applyStatus,
-      priority,
-    })
-  }, [
-    upsertReviewContext,
-    removeReviewContext,
-    id,
-    key,
-    uuid,
-    title,
-    instructionType,
-    status,
-    reviewComment,
-    canApply,
-    applyComment,
-    applyStatus,
-    priority,
-  ])
+    upsertReviewContext(id, input)
+  }, [upsertReviewContext, removeReviewContext, id, input])
 
   useEffect(() => {
     return () => removeReviewContext(id)

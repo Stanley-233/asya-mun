@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -14,11 +14,17 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { AgentDock } from '@/components/ai/ai-assistant-dock'
-import { useAgentReviewContext } from '@/components/ai/agent-context'
+import { useAgent, useAgentReviewContext } from '@/components/ai/agent-context'
+import type { AgentReviewFormState, AgentReviewStatus } from '@/components/ai/agent-context'
 import type { AiInstructionStatus } from '@/lib/api/ai/types'
 import { parseApiPayload } from '@/lib/api/response-utils'
-import { useGetInstruction } from '@/lib/api/hooks/instruction'
-import type { InstructionResponse, UserGroupResponse } from '@/lib/api/generated'
+import { useGetInstruction, useReview } from '@/lib/api/hooks/instruction'
+import type {
+  InstructionResponse,
+  InstructionReviewRequestStatus,
+  UserGroupResponse,
+} from '@/lib/api/generated'
+import { toast } from 'react-toastify'
 import {
   formatInstructionGameTime,
   formatInstructionRealTime,
@@ -28,8 +34,6 @@ import {
   INSTRUCTION_STATUS_VARIANTS,
   INSTRUCTION_TYPE_LABELS,
 } from './instruction-utils'
-import { InstructionReviewDialog } from './instruction-review-dialog'
-
 interface InstructionDetailDialogProps {
   instructionUuid: string | null
   open: boolean
@@ -37,6 +41,11 @@ interface InstructionDetailDialogProps {
   canReview: boolean
   onReviewed?: () => void
   groups?: UserGroupResponse[]
+}
+
+interface ReviewSnapshot {
+  comment: string
+  status: InstructionReviewRequestStatus
 }
 
 export function InstructionDetailDialog({
@@ -47,7 +56,8 @@ export function InstructionDetailDialog({
   onReviewed,
   groups = [],
 }: InstructionDetailDialogProps) {
-  const [reviewDialogOpen, setReviewDialogOpen] = useState(false)
+  const { openPanel, closePanel } = useAgent()
+  const { mutate: reviewInstruction, isPending: isReviewing } = useReview()
   const { data, isLoading, error, refetch } = useGetInstruction(instructionUuid || '', {
     query: {
       enabled: !!instructionUuid && open,
@@ -56,15 +66,125 @@ export function InstructionDetailDialog({
 
   const instruction = parseApiPayload<InstructionResponse>(data)
 
+  const [status, setStatus] = useState<InstructionReviewRequestStatus>('IN_PROGRESS')
+  const [reviewComment, setReviewComment] = useState('')
+  const [snapshot, setSnapshot] = useState<ReviewSnapshot | null>(null)
+  const [aiDraftApplied, setAiDraftApplied] = useState(false)
+  const [aiDraftEdited, setAiDraftEdited] = useState(false)
+  const [aiStatusApplied, setAiStatusApplied] = useState(false)
+
+  useEffect(() => {
+    if (!instruction) return
+    setStatus(instruction.status !== 'SUBMITTED' ? instruction.status : 'IN_PROGRESS')
+    setReviewComment(instruction.reviewComment ?? '')
+    setSnapshot(null)
+    setAiDraftApplied(false)
+    setAiDraftEdited(false)
+    setAiStatusApplied(false)
+  }, [instruction?.uuid, instruction?.reviewedRealTime])
+
   const submitterGroups = useMemo(() => {
     if (!instruction) return []
     return getInstructionSubmitterGroupNames(instruction, groups)
   }, [instruction, groups])
 
-  const handleReviewed = () => {
-    refetch()
-    onReviewed?.()
-  }
+  const captureSnapshot = useCallback(() => {
+    setSnapshot(current => current ?? { comment: reviewComment, status })
+  }, [reviewComment, status])
+
+  const handleApplyComment = useCallback((comment: string) => {
+    captureSnapshot()
+    setReviewComment(comment)
+    setAiDraftApplied(true)
+    setAiDraftEdited(false)
+  }, [captureSnapshot])
+
+  const handleApplyStatus = useCallback((nextStatus: AiInstructionStatus) => {
+    captureSnapshot()
+    setStatus(nextStatus as InstructionReviewRequestStatus)
+    setAiStatusApplied(true)
+  }, [captureSnapshot])
+
+  const handleStatusChange = useCallback((nextStatus: AgentReviewStatus) => {
+    setStatus(nextStatus as InstructionReviewRequestStatus)
+    setAiStatusApplied(false)
+  }, [])
+
+  const handleCommentChange = useCallback((value: string) => {
+    setReviewComment(value)
+    if (aiDraftApplied) {
+      setAiDraftEdited(true)
+    }
+  }, [aiDraftApplied])
+
+  const handleUndoAi = useCallback(() => {
+    if (!snapshot) return
+    setReviewComment(snapshot.comment)
+    setStatus(snapshot.status)
+    setSnapshot(null)
+    setAiDraftApplied(false)
+    setAiDraftEdited(false)
+    setAiStatusApplied(false)
+  }, [snapshot])
+
+  const handleSubmit = useCallback(() => {
+    if (!instruction) return
+
+    reviewInstruction(
+      {
+        uuid: instruction.uuid,
+        data: {
+          status,
+          reviewComment: reviewComment.trim() || undefined,
+        },
+      },
+      {
+        onSuccess: () => {
+          toast.success('批改成功')
+          refetch()
+          onReviewed?.()
+          closePanel()
+        },
+        onError: (reviewError: unknown) => {
+          console.error('Failed to review instruction:', reviewError)
+          toast.error('批改失败，请稍后重试')
+        },
+      },
+    )
+  }, [closePanel, instruction, onReviewed, refetch, reviewComment, reviewInstruction, status])
+
+  const reviewState = useMemo<AgentReviewFormState | undefined>(() => (
+    canReview && instruction
+      ? {
+          status: status as AgentReviewStatus,
+          comment: reviewComment,
+          isSubmitting: isReviewing,
+          canSubmit: !isReviewing,
+          aiDraftApplied,
+          aiDraftEdited,
+          aiStatusApplied,
+          hasSnapshot: !!snapshot,
+          onStatusChange: handleStatusChange,
+          onCommentChange: handleCommentChange,
+          onSubmit: handleSubmit,
+          onUndoAi: handleUndoAi,
+        }
+      : undefined
+  ), [
+    aiDraftApplied,
+    aiDraftEdited,
+    aiStatusApplied,
+    canReview,
+    handleCommentChange,
+    handleStatusChange,
+    handleSubmit,
+    handleUndoAi,
+    instruction,
+    isReviewing,
+    reviewComment,
+    snapshot,
+    status,
+  ])
 
   const agentContext = useMemo(() => (
     open && instruction
@@ -76,24 +196,36 @@ export function InstructionDetailDialog({
             instructionType: String(instruction.instructionType),
             status: instruction.status as unknown as AiInstructionStatus,
           },
-          reviewComment: instruction.reviewComment ?? '',
-          canApply: false,
+          reviewComment,
+          canApply: canReview,
+          applyComment: canReview ? handleApplyComment : undefined,
+          applyStatus: canReview ? handleApplyStatus : undefined,
+          review: reviewState,
           priority: 1,
         }
       : null
-  ), [open, instruction])
+  ), [
+    canReview,
+    handleApplyComment,
+    handleApplyStatus,
+    instruction,
+    open,
+    reviewComment,
+    reviewState,
+  ])
   useAgentReviewContext(agentContext)
+
+  useEffect(() => {
+    if (open && canReview && instruction) {
+      openPanel(true)
+    }
+  }, [canReview, instruction?.uuid, open, openPanel])
 
   return (
     <>
       <AlertDialog
         open={open}
-        onOpenChange={nextOpen => {
-          if (!nextOpen) {
-            setReviewDialogOpen(false)
-          }
-          onOpenChange(nextOpen)
-        }}
+        onOpenChange={onOpenChange}
       >
         <AlertDialogContent className="!max-w-4xl max-h-[90vh] flex flex-col">
           <AlertDialogHeader className="items-start text-left">
@@ -122,7 +254,7 @@ export function InstructionDetailDialog({
                 </AlertDialogDescription>
               </div>
               {canReview && instruction && (
-                <Button onClick={() => setReviewDialogOpen(true)}>
+                <Button onClick={() => openPanel(true)}>
                   批改
                 </Button>
               )}
@@ -197,14 +329,6 @@ export function InstructionDetailDialog({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      <InstructionReviewDialog
-        key={`${instruction?.uuid || 'empty'}-${instruction?.reviewedRealTime || 'none'}-${reviewDialogOpen ? 'open' : 'closed'}`}
-        instruction={instruction || null}
-        open={reviewDialogOpen}
-        onOpenChange={setReviewDialogOpen}
-        onSuccess={handleReviewed}
-      />
     </>
   )
 }
