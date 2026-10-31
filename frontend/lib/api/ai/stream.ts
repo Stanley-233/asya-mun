@@ -5,12 +5,15 @@ import type { AiChatMessage } from './types'
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || ''
 
-export interface StreamAiInstructionChatOptions {
-  instructionUuid: string
+export interface StreamAiChatOptions {
   messages: AiChatMessage[]
-  draftComment?: string | null
   signal?: AbortSignal
   onDelta: (text: string) => void
+}
+
+export interface StreamAiInstructionChatOptions extends StreamAiChatOptions {
+  instructionUuid: string
+  draftComment?: string | null
 }
 
 export async function streamAiInstructionChat({
@@ -20,12 +23,37 @@ export async function streamAiInstructionChat({
   signal,
   onDelta,
 }: StreamAiInstructionChatOptions): Promise<void> {
-  const url = `${API_BASE_URL}/api/ai/instructions/${instructionUuid}/chat`
-  const body = JSON.stringify({
-    messages,
-    draftComment: draftComment || null,
-  })
+  return streamChat(
+    `${API_BASE_URL}/api/ai/instructions/${instructionUuid}/chat`,
+    {
+      messages,
+      draftComment: draftComment || null,
+    },
+    signal,
+    onDelta,
+  )
+}
 
+export async function streamAiGeneralChat({
+  messages,
+  signal,
+  onDelta,
+}: StreamAiChatOptions): Promise<void> {
+  return streamChat(
+    `${API_BASE_URL}/api/ai/chat`,
+    { messages },
+    signal,
+    onDelta,
+  )
+}
+
+async function streamChat(
+  url: string,
+  body: Record<string, unknown>,
+  signal: AbortSignal | undefined,
+  onDelta: (text: string) => void,
+): Promise<void> {
+  const serializedBody = JSON.stringify(body)
   const send = (token: string | null) =>
     fetch(url, {
       method: 'POST',
@@ -34,7 +62,7 @@ export async function streamAiInstructionChat({
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
-      body,
+      body: serializedBody,
       credentials: 'include',
       signal,
     })

@@ -13,6 +13,9 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
+import { AgentDock } from '@/components/ai/ai-assistant-dock'
+import { useAgentReviewContext } from '@/components/ai/agent-context'
+import type { AiInstructionStatus } from '@/lib/api/ai/types'
 import { parseApiPayload } from '@/lib/api/response-utils'
 import { useGetInstruction } from '@/lib/api/hooks/instruction'
 import type { InstructionResponse, UserGroupResponse } from '@/lib/api/generated'
@@ -63,6 +66,24 @@ export function InstructionDetailDialog({
     onReviewed?.()
   }
 
+  const agentContext = useMemo(() => (
+    open && instruction
+      ? {
+          key: instruction.uuid,
+          instruction: {
+            uuid: instruction.uuid,
+            title: instruction.title,
+            instructionType: String(instruction.instructionType),
+            status: instruction.status as unknown as AiInstructionStatus,
+          },
+          reviewComment: instruction.reviewComment ?? '',
+          canApply: false,
+          priority: 1,
+        }
+      : null
+  ), [open, instruction])
+  useAgentReviewContext(agentContext)
+
   return (
     <>
       <AlertDialog
@@ -108,8 +129,9 @@ export function InstructionDetailDialog({
             </div>
           </AlertDialogHeader>
 
-          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-            {isLoading && (
+          <div className="relative min-h-0 flex-1">
+            <div className="h-full overflow-y-auto pr-1">
+              {isLoading && (
               <div className="flex items-center justify-center p-10 text-muted-foreground">
                 加载中...
               </div>
@@ -166,6 +188,8 @@ export function InstructionDetailDialog({
                 </div>
               </div>
             )}
+            </div>
+            <AgentDock variant="modal" />
           </div>
 
           <AlertDialogFooter className="flex-shrink-0">

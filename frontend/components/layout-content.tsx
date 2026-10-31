@@ -3,6 +3,7 @@
 import { Suspense } from "react"
 import { usePathname } from "next/navigation"
 import { siteBrand, siteLicense, siteLinks } from "@/assets"
+import { AgentDock } from "@/components/ai/ai-assistant-dock"
 import { Navbar } from "@/components/navbar"
 
 export function LayoutContent({ children }: { children: React.ReactNode }) {
@@ -14,6 +15,7 @@ export function LayoutContent({ children }: { children: React.ReactNode }) {
       <div className="min-h-screen bg-background md:flex">
         <Suspense fallback={<div className="hidden w-[280px] shrink-0 md:block" />}><Navbar /></Suspense>
         <main className="min-w-0 flex-1">{children}</main>
+        <AgentDock variant="global" />
       </div>
     )
   }

@@ -154,7 +154,7 @@ export function ProfileDialog({
                 <div>
                   <h4 className="text-sm font-semibold">AI 批注助手</h4>
                   <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                    绑定 OpenAI 协议兼容服务，在批改指令时起草评语。
+                    绑定 OpenAI 协议兼容服务，用于通用会议问答和指令批注。
                   </p>
                 </div>
                 <Button

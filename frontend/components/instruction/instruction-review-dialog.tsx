@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -19,7 +19,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import { AiAssistantDock } from '@/components/ai/ai-assistant-dock'
+import { AgentDock } from '@/components/ai/ai-assistant-dock'
+import { useAgentReviewContext } from '@/components/ai/agent-context'
 import { useReview } from '@/lib/api/hooks/instruction'
 import type {
   InstructionResponse,
@@ -63,24 +64,42 @@ export function InstructionReviewDialog({
   const [aiDraftEdited, setAiDraftEdited] = useState(false)
   const [aiStatusApplied, setAiStatusApplied] = useState(false)
 
-  const captureSnapshot = () => {
-    if (!snapshot) {
-      setSnapshot({ comment: reviewComment, status })
-    }
-  }
+  const captureSnapshot = useCallback(() => {
+    setSnapshot(current => current ?? { comment: reviewComment, status })
+  }, [reviewComment, status])
 
-  const handleApplyComment = (comment: string) => {
+  const handleApplyComment = useCallback((comment: string) => {
     captureSnapshot()
     setReviewComment(comment)
     setAiDraftApplied(true)
     setAiDraftEdited(false)
-  }
+  }, [captureSnapshot])
 
-  const handleApplyStatus = (nextStatus: AiInstructionStatus) => {
+  const handleApplyStatus = useCallback((nextStatus: AiInstructionStatus) => {
     captureSnapshot()
     setStatus(nextStatus as InstructionReviewRequestStatus)
     setAiStatusApplied(true)
-  }
+  }, [captureSnapshot])
+
+  const agentContext = useMemo(() => (
+    instruction
+      ? {
+          key: instruction.uuid,
+          instruction: {
+            uuid: instruction.uuid,
+            title: instruction.title,
+            instructionType: String(instruction.instructionType),
+            status: instruction.status as unknown as AiInstructionStatus,
+          },
+          reviewComment,
+          canApply: true,
+          applyComment: handleApplyComment,
+          applyStatus: handleApplyStatus,
+          priority: 2,
+        }
+      : null
+  ), [instruction, reviewComment, handleApplyComment, handleApplyStatus])
+  useAgentReviewContext(open ? agentContext : null)
 
   const handleUndoAi = () => {
     if (!snapshot) return
@@ -212,19 +231,7 @@ export function InstructionReviewDialog({
               </div>
             </div>
 
-            {instruction && (
-              <AiAssistantDock
-                instruction={{
-                  uuid: instruction.uuid,
-                  title: instruction.title,
-                  instructionType: String(instruction.instructionType),
-                  status: instruction.status as unknown as AiInstructionStatus,
-                }}
-                reviewComment={reviewComment}
-                onApplyComment={handleApplyComment}
-                onApplyStatus={handleApplyStatus}
-              />
-            )}
+            {instruction && <AgentDock variant="modal" />}
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t bg-muted/30 px-6 py-3">

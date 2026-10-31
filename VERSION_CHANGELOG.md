@@ -1,6 +1,6 @@
 # v1.0.0
 ## 新增
-- 新增 AI 批注助手：学团成员可为代表指令生成批改草稿、建议状态并进行多轮追问；每个用户独立配置 OpenAI Chat Completions 兼容服务，API Key 加密存储，AI 只起草、不自动提交。
+- 新增常驻 ASYA Agent：登录后右下角常驻悬浮面板，支持通用会议问答，并在查看/批改代表指令时自动切换为指令上下文，生成批改草稿、建议状态并进行多轮追问；每个用户独立配置 OpenAI Chat Completions 兼容服务，API Key 加密存储，AI 只起草、不自动提交。
 - 新增 Docker 一键部署：应用与 PostgreSQL 使用 Compose 编排，提供 `docker-up` 启动脚本、可选 Caddy HTTPS、`/healthz` 健康检查和持久化卷。
 - 新增 `asya-ai-keys` 卷保存 Data Protection 密钥；`asya-extensions` 卷在升级时保留外部插件与启停状态。
 

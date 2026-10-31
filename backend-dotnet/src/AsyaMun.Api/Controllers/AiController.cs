@@ -82,11 +82,28 @@ public class AiController : ControllerBase
         return ApiResp.Ok(response);
     }
 
+    [HttpPost("chat")]
+    [Authorize]
+    public Task<IActionResult> StreamGeneralChat(
+        [FromBody] AiChatRequest? request,
+        CancellationToken ct)
+    {
+        return StreamChatCoreAsync(request, null, ct);
+    }
+
     [HttpPost("instructions/{uuid:guid}/chat")]
     [Authorize]
-    public async Task<IActionResult> StreamInstructionChat(
+    public Task<IActionResult> StreamInstructionChat(
         Guid uuid,
         [FromBody] AiChatRequest? request,
+        CancellationToken ct)
+    {
+        return StreamChatCoreAsync(request, uuid, ct);
+    }
+
+    private async Task<IActionResult> StreamChatCoreAsync(
+        AiChatRequest? request,
+        Guid? instructionUuid,
         CancellationToken ct)
     {
         if (request == null)
@@ -104,7 +121,11 @@ public class AiController : ControllerBase
 
         try
         {
-            await foreach (var delta in _assistantService.StreamChatAsync(requester, uuid, request, ct))
+            var stream = instructionUuid.HasValue
+                ? _assistantService.StreamChatAsync(requester, instructionUuid.Value, request, ct)
+                : _assistantService.StreamGeneralChatAsync(requester, request, ct);
+
+            await foreach (var delta in stream)
             {
                 await WriteEventAsync(null, new { text = delta }, ct);
             }
@@ -134,7 +155,7 @@ public class AiController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "AI chat failed for instruction {InstructionUuid}", uuid);
+            _logger.LogError(ex, "AI chat failed for instruction {InstructionUuid}", instructionUuid?.ToString() ?? "general");
             await TryWriteErrorEventAsync("AI 服务暂时不可用，请稍后重试", ct);
         }
 

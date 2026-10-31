@@ -85,6 +85,12 @@ Check(aiPrompt.Count == 2
       && aiPrompt[1].Content.Contains("<current_review_comment>", StringComparison.Ordinal),
     "AI prompt wraps untrusted instruction and current review context");
 
+var generalPrompt = AiPromptBuilder.BuildGeneralChatMessages([new AiChatTurn("user", "你好")]);
+Check(generalPrompt.Count == 2
+      && generalPrompt[0].Role == "system"
+      && generalPrompt[0].Content.Contains("不能读取", StringComparison.Ordinal),
+    "general agent prompt does not claim meeting data access");
+
 var http = new DefaultHttpContext();
 http.Request.QueryString = new QueryString("?page=2&pageSize=7&current=4&sort=name,desc&sort=uuid,asc");
 var page = PageInputParser.Parse(http.Request);

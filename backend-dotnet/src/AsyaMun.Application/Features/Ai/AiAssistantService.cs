@@ -74,6 +74,23 @@ public class AiAssistantService
         }
     }
 
+    public async IAsyncEnumerable<string> StreamGeneralChatAsync(
+        User requester,
+        AiChatRequest? request,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+    {
+        EnsureReviewer(requester);
+        AcquireRateLimit(requester);
+        var endpoint = await _settingsService.GetEndpointAsync(requester, ct);
+        var history = NormalizeHistory(request?.Messages);
+        var messages = AiPromptBuilder.BuildGeneralChatMessages(history);
+
+        await foreach (var chunk in _chatClient.StreamChatAsync(endpoint, messages, ct))
+        {
+            yield return chunk;
+        }
+    }
+
     private static void EnsureReviewer(User requester)
     {
         if (requester.Role is not (UserRole.DH or UserRole.DM or UserRole.SYS_ADMIN))
