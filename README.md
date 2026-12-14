@@ -1,3 +1,6 @@
+> [!WARNING]
+> **本仓库已不再积极维护。** 后续工作已迁移至新项目，请参阅 [**Munus**](https://github.com/Stanley-233/munus)（[用户手册](https://stanley-233.github.io/munus/)）
+
 <p align="center">
   <img src="./docs/images/asya-logo.png" alt="ASYA Logo" width="220" />
 </p>
